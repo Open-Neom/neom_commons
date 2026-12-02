@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:neom_commons/utils/file_downloader.dart';
+import 'package:neom_core/utils/platform/core_io.dart' show FileSystemEntityType;
 
 void main() {
   group('FileDownloader.isSafeRemoteDownloadUrl', () {
@@ -96,6 +97,103 @@ void main() {
           targetDirectoryPath: tempDir,
         ),
         throwsException,
+      );
+    });
+  });
+
+  group('FileDownloader.hasUnsafeDestinationPath', () {
+    test('allows Android /data/user/0 symlinked root and iOS /var/mobile container', () {
+      FileSystemEntityType androidProbe(String path) {
+        if (path == '/data/user/0' || path == '/var') {
+          return FileSystemEntityType.link;
+        }
+        if (path.endsWith('.pdf')) return FileSystemEntityType.notFound;
+        return FileSystemEntityType.directory;
+      }
+
+      const androidDocDir = '/data/user/0/org.emxi.app/app_flutter';
+      const androidPdf = '$androidDocDir/releaseItems_ARDE.pdf';
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          androidPdf,
+          trustedRoot: androidDocDir,
+          typeProbe: androidProbe,
+        ),
+        isFalse,
+      );
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          androidPdf,
+          typeProbe: androidProbe,
+        ),
+        isFalse,
+      );
+
+      const androidSecondaryUserPdf =
+          '/data/user/10/org.emxi.app/app_flutter/book.pdf';
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          androidSecondaryUserPdf,
+          typeProbe: (p) => p == '/data/user/10'
+              ? FileSystemEntityType.link
+              : (p.endsWith('.pdf')
+                  ? FileSystemEntityType.notFound
+                  : FileSystemEntityType.directory),
+        ),
+        isFalse,
+      );
+
+      const iosDocDir =
+          '/var/mobile/Containers/Data/Application/ABC-123/Documents';
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          '$iosDocDir/book.pdf',
+          trustedRoot: iosDocDir,
+          typeProbe: androidProbe,
+        ),
+        isFalse,
+      );
+    });
+
+    test('still rejects symlinked child directories, symlink targets, and escapes below trustedRoot', () {
+      const root = '/data/user/0/org.emxi.app/app_flutter';
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          '$root/evil_link/book.pdf',
+          trustedRoot: root,
+          typeProbe: (p) => p == '$root/evil_link'
+              ? FileSystemEntityType.link
+              : (p.endsWith('.pdf')
+                  ? FileSystemEntityType.notFound
+                  : FileSystemEntityType.directory),
+        ),
+        isTrue,
+      );
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          '$root/book.pdf',
+          trustedRoot: root,
+          typeProbe: (p) => p == '$root/book.pdf'
+              ? FileSystemEntityType.link
+              : FileSystemEntityType.directory,
+        ),
+        isTrue,
+      );
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          '/data/user/0/other.app/book.pdf',
+          trustedRoot: root,
+          typeProbe: (_) => FileSystemEntityType.notFound,
+        ),
+        isTrue,
+      );
+      expect(
+        FileDownloader.hasUnsafeDestinationPath(
+          '$root/../escape.pdf',
+          trustedRoot: root,
+          typeProbe: (_) => FileSystemEntityType.notFound,
+        ),
+        isTrue,
       );
     });
   });

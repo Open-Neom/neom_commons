@@ -250,8 +250,46 @@ class FileDownloader {
     return false;
   }
 
+  static final RegExp _androidUserRootBoundary = RegExp(
+    r'^/(?:data/user(?:_de)?|storage/emulated)/\d+$',
+  );
+
+  /// OS-managed root/mount prefixes that are commonly system symlinks or
+  /// SELinux-restricted directories (e.g., `/data/user/0` -> `/data/data` and
+  /// `/data` EACCES on Android, `/var` -> `/private/var` on macOS/iOS).
+  static const Set<String> _osRootBoundaries = <String>{
+    '/',
+    '/tmp',
+    '/var',
+    '/etc',
+    '/private/tmp',
+    '/private/var',
+    '/data/user/0',
+    '/data/user',
+    '/data/user_de/0',
+    '/data/user_de',
+    '/data/data',
+    '/data',
+    '/sdcard',
+    '/storage/self/primary',
+    '/storage/self',
+    '/storage/emulated/0',
+    '/storage/emulated',
+    '/storage',
+    '/mnt',
+    '/mnt/sdcard',
+  };
+
+  static bool _isOsRootBoundary(String normalizedPath) =>
+      _osRootBoundaries.contains(normalizedPath) ||
+      _androidUserRootBoundary.hasMatch(normalizedPath);
+
   @visibleForTesting
-  static bool hasUnsafeDestinationPath(String filePath) {
+  static bool hasUnsafeDestinationPath(
+    String filePath, {
+    String? trustedRoot,
+    @visibleForTesting FileSystemEntityType Function(String path)? typeProbe,
+  }) {
     if (kIsWeb) return false;
     if (filePath.isEmpty || filePath.contains('\x00')) return true;
     final normalized = filePath.replaceAll('\\', '/');
@@ -259,26 +297,68 @@ class FileDownloader {
         normalized.indexOf(':') > 1) {
       return true;
     }
-    final segments = normalized.split('/');
-    final bool isAbs = normalized.startsWith('/');
-    var current = isAbs ? '' : '.';
-    for (var i = 0; i < segments.length - 1; i++) {
-      final seg = segments[i];
-      if (seg.isEmpty) continue;
-      current =
-          isAbs ? '$current/$seg' : (current == '.' ? seg : '$current/$seg');
-      if (current == '/tmp' || current == '/var' || current == '/etc') {
-        continue;
+
+    final probe = typeProbe ??
+        ((String path) => FileSystemEntity.typeSync(path, followLinks: false));
+
+    String? normalizedRoot;
+    if (trustedRoot != null) {
+      if (trustedRoot.isEmpty || trustedRoot.contains('\x00')) return true;
+      var root = trustedRoot.replaceAll('\\', '/');
+      while (root.length > 1 && root.endsWith('/')) {
+        if (root.length == 3 && root[1] == ':') break;
+        root = root.substring(0, root.length - 1);
       }
-      if (FileSystemEntity.typeSync(current, followLinks: false) ==
-          FileSystemEntityType.link) {
+      if (RegExp(r'(?:^|/)\.\.(?:/|$)').hasMatch(root) ||
+          root.indexOf(':') > 1) {
         return true;
       }
+      final rootPrefix = root.endsWith('/') ? root : '$root/';
+      if (!normalized.startsWith(rootPrefix)) {
+        return true;
+      }
+      normalizedRoot = root;
     }
-    final existingType = FileSystemEntity.typeSync(
-      filePath,
-      followLinks: false,
-    );
+
+    if (normalizedRoot != null) {
+      final rootPrefix =
+          normalizedRoot.endsWith('/') ? normalizedRoot : '$normalizedRoot/';
+      final relative = normalized.substring(rootPrefix.length);
+      if (relative.isEmpty) return true;
+      final relSegments = relative.split('/');
+      var current = normalizedRoot;
+      for (var i = 0; i < relSegments.length - 1; i++) {
+        final seg = relSegments[i];
+        if (seg.isEmpty) continue;
+        current = current.endsWith('/') ? '$current$seg' : '$current/$seg';
+        if (probe(current) == FileSystemEntityType.link) {
+          return true;
+        }
+      }
+    } else {
+      final segments = normalized.split('/');
+      final bool isAbs = normalized.startsWith('/');
+      final ancestors = <String>[];
+      var current = isAbs ? '' : '.';
+      for (var i = 0; i < segments.length - 1; i++) {
+        final seg = segments[i];
+        if (seg.isEmpty) continue;
+        current =
+            isAbs ? '$current/$seg' : (current == '.' ? seg : '$current/$seg');
+        ancestors.add(current);
+      }
+      for (var i = ancestors.length - 1; i >= 0; i--) {
+        final anc = ancestors[i];
+        if (_isOsRootBoundary(anc)) {
+          break;
+        }
+        if (probe(anc) == FileSystemEntityType.link) {
+          return true;
+        }
+      }
+    }
+
+    final existingType = probe(filePath);
     return existingType != FileSystemEntityType.notFound &&
         existingType != FileSystemEntityType.file;
   }
@@ -344,6 +424,9 @@ class FileDownloader {
           continue;
         }
         if (status != 200) {
+          AppConfig.logger.w(
+            'FileDownloader._downloadBytes HTTP $status for ${SecureLogger.sanitize(currentUri.toString())}',
+          );
           final sub = response.stream.listen((_) {});
           await sub.cancel();
           return null;
@@ -397,10 +480,14 @@ class FileDownloader {
         if (hasActivePolyglotPayload(bytes)) {
           throw ArgumentError('Active HTML/script polyglot payload rejected');
         }
+        final bool usesOsDocumentsDir = targetDirectoryPath == null;
         final dirPath = targetDirectoryPath ??
             (await getApplicationDocumentsDirectory()).path;
         final destPath = '$dirPath/$filename';
-        if (hasUnsafeDestinationPath(destPath)) {
+        if (hasUnsafeDestinationPath(
+          destPath,
+          trustedRoot: usesOsDocumentsDir ? dirPath : null,
+        )) {
           throw ArgumentError('Unsafe local PDF destination path');
         }
         AppConfig.logger.d('File loaded and buffered');
@@ -444,10 +531,14 @@ class FileDownloader {
           imgName.trim().isNotEmpty ? imgName : uri.path,
           defaultExtension: '.jpeg',
         );
+        final bool usesOsLocalDir = targetDirectoryPath == null;
         final baseDir = targetDirectoryPath ??
             await FileSystemUtilities.getLocalPath();
         final candidatePath = '$baseDir/$safeFileName';
-        if (hasUnsafeDestinationPath(candidatePath)) {
+        if (hasUnsafeDestinationPath(
+          candidatePath,
+          trustedRoot: usesOsLocalDir ? baseDir : null,
+        )) {
           throw ArgumentError('Unsafe local image destination path');
         }
         localPath = candidatePath;
