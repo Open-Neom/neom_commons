@@ -76,6 +76,24 @@ void main() {
         DeeplinkUtilities.resolveDirectRoute(Uri.parse('gigmeout:///daw')),
         equals(AppRouteConstants.dawProjects),
       );
+      for (final view in ['editor', 'mixer']) {
+        final resolved = DeeplinkUtilities.resolveDirectRoute(
+          Uri.parse(
+            'gigmeout:///daw/$view?projectId=demo%2B1&source=local'
+            '&localCopy=true&unexpected=ignored',
+          ),
+        );
+        final route = Uri.parse(resolved!);
+        expect(
+          route.path,
+          view == 'editor' ? AppRouteConstants.dawEditor : AppRouteConstants.dawMixer,
+        );
+        expect(route.queryParameters, {
+          'projectId': 'demo+1',
+          'source': 'local',
+          'localCopy': 'true',
+        });
+      }
       expect(
         DeeplinkUtilities.resolveDirectRoute(Uri.parse('cyberneom:///chamber')),
         equals(AppRouteConstants.chamber),

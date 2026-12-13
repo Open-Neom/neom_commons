@@ -283,8 +283,16 @@ class DeeplinkUtilities {
       return AppRouteConstants.creatorAnalytics;
     }
     if (first == 'daw') {
-      if (secondLower == 'editor') return AppRouteConstants.dawEditor;
-      if (secondLower == 'mixer') return AppRouteConstants.dawMixer;
+      if (secondLower == 'editor' || secondLower == 'mixer') {
+        final parameters = {
+          for (final key in ['projectId', 'source', 'localCopy'])
+            if (uri.queryParameters.containsKey(key)) key: uri.queryParameters[key]!,
+        };
+        final route = secondLower == 'editor'
+            ? AppRouteConstants.dawEditor
+            : AppRouteConstants.dawMixer;
+        return parameters.isEmpty ? route : Uri(path: route, queryParameters: parameters).toString();
+      }
       return AppRouteConstants.dawProjects;
     }
     if (first == 'inbox') {
