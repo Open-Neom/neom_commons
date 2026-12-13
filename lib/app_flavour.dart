@@ -887,7 +887,7 @@ class AppFlavour {
       case AppInUse.e:
         return true;
       case AppInUse.g:
-        return false;
+        return true;
       case AppInUse.o:
         return false;
       default:

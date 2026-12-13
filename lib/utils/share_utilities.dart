@@ -184,6 +184,15 @@ class ShareUtilities {
   /// Share a BlogEntry with clean excerpt and optional thumbnail.
   static Future<void> shareBlogEntry(BlogEntry blogEntry) async {
     String cleanExcerpt = blogEntry.content
+        .replaceAllMapped(
+          RegExp(r'!?\[youtube(?::([^\]]*))?\]\([^)]+\)', caseSensitive: false),
+          (m) => (m.group(1) ?? '').trim(),
+        )
+        .replaceAll(
+          RegExp(r'^https://(?:www\.|m\.|music\.)?(?:youtu\.be|youtube(?:-nocookie)?\.com)/\S+$',
+              multiLine: true, caseSensitive: false),
+          '',
+        )
         .replaceAllMapped(RegExp(r'!\[([^\]]*)\]\([^)]+\)'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*\*([^*]+)\*\*'), (m) => m.group(1) ?? '')
         .replaceAllMapped(RegExp(r'\*([^*]+)\*'), (m) => m.group(1) ?? '')

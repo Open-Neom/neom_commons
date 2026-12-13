@@ -356,7 +356,7 @@ class DeeplinkUtilities {
 
       // ─── Song deep link (artistSlug/songSlug) ───
       if (segments.length == 2) {
-        final prefixes = {'invite', 'p', 'collective', 'playlist', 'post', 'blog', 'e', 'shop', 'item'};
+        final prefixes = {'invite', 'p', 'collective', 'playlist', 'post', 'blog', 'noticias', 'e', 'shop', 'item'};
         if (!prefixes.contains(first.toLowerCase())) {
           final fullSlug = '${segments[0]}/${segments[1]}';
           AppConfig.logger.i("DeepLink: Song slug '$fullSlug' → Home Autoplay");
@@ -452,8 +452,8 @@ class DeeplinkUtilities {
         return;
       }
 
-      // /blog/{slugOrId} → BlogEntry
-      if (first.toLowerCase() == 'blog' && segments.length > 1) {
+      // /blog/{slugOrId} or /noticias/{slugOrId} → BlogEntry
+      if ((first.toLowerCase() == 'blog' || first.toLowerCase() == 'noticias') && segments.length > 1) {
         _resolveBlogLink(segments[1]);
         return;
       }
