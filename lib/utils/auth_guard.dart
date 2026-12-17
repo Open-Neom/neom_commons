@@ -117,6 +117,23 @@ class AuthGuard {
     }
   }
 
+  static (String?, dynamic) _resolvePostLoginTarget(
+    String? redirectRoute,
+    dynamic arguments,
+  ) {
+    final explicit = sanitizeRedirectRoute(redirectRoute);
+    if (explicit != null) {
+      return (explicit, arguments);
+    }
+    final current = sanitizeRedirectRoute(Sint.currentRoute);
+    if (current != null &&
+        current != AppRouteConstants.root &&
+        current != AppRouteConstants.home) {
+      return (current, Sint.arguments);
+    }
+    return (null, null);
+  }
+
   /// ÚNICO punto de acceso.
   ///
   /// [action]: La función que se ejecuta SI el usuario está autenticado.
@@ -132,16 +149,19 @@ class AuthGuard {
       // 1. Usuario Real: Pasa directo a la acción.
       action();
     } else {
-      final safeRedirect = sanitizeRedirectRoute(redirectRoute);
+      final (safeRedirect, safeArguments) = _resolvePostLoginTarget(
+        redirectRoute,
+        arguments,
+      );
       // Guard redirect route for global session persistence (across onboarding steps)
       pendingRedirectRoute = safeRedirect;
-      pendingRedirectArgs = safeRedirect != null ? arguments : null;
+      pendingRedirectArgs = safeRedirect != null ? safeArguments : null;
 
       // 2. Usuario Guest: Se interrumpe la acción y se muestra el modal.
       showGuestModal(
         context,
         redirectRoute: safeRedirect,
-        arguments: safeRedirect != null ? arguments : null,
+        arguments: safeRedirect != null ? safeArguments : null,
       );
     }
   }
@@ -161,8 +181,10 @@ class AuthGuard {
     String? redirectRoute,
     dynamic arguments,
   }) {
-    final safeRedirect = sanitizeRedirectRoute(redirectRoute);
-    final safeArguments = safeRedirect != null ? arguments : null;
+    final (safeRedirect, safeArguments) = _resolvePostLoginTarget(
+      redirectRoute,
+      arguments,
+    );
     Sint.dialog(
       AlertDialog(
         backgroundColor: AppColor.scaffold,

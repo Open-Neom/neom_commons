@@ -14,7 +14,8 @@ import 'file_system_utilities.dart';
 
 class FileDownloader {
   static const int maxDownloadBytes = 50 * 1024 * 1024; // 50 MiB
-  static const Duration _downloadTimeout = Duration(seconds: 30);
+  static const int maxVideoDownloadBytes = 120 * 1024 * 1024; // 120 MiB
+  static const Duration _downloadTimeout = Duration(seconds: 60);
 
   static final RegExp _idnDotHomoglyphs = RegExp(r'[\u3002\uFF0E\uFF61]');
   static final RegExp _rawEncodedTraversalOrNull = RegExp(
@@ -367,9 +368,11 @@ class FileDownloader {
   static Future<Uint8List> readBoundedResponseStream(
     Stream<List<int>> stream, {
     int? contentLength,
+    int maxBytes = maxDownloadBytes,
+    void Function(double progress)? onProgress,
   }) async {
     if (contentLength != null &&
-        (contentLength < 0 || contentLength > maxDownloadBytes)) {
+        (contentLength < 0 || contentLength > maxBytes)) {
       throw StateError('Remote file exceeds maxDownloadBytes ($contentLength)');
     }
 
@@ -377,10 +380,13 @@ class FileDownloader {
     int total = 0;
     await for (final chunk in stream.timeout(_downloadTimeout)) {
       total += chunk.length;
-      if (total > maxDownloadBytes) {
+      if (total > maxBytes) {
         throw StateError('Remote stream exceeded maxDownloadBytes ($total)');
       }
       builder.add(chunk);
+      if (onProgress != null && contentLength != null && contentLength > 0) {
+        onProgress((total / contentLength).clamp(0.0, 1.0));
+      }
     }
     return builder.takeBytes();
   }
@@ -388,6 +394,8 @@ class FileDownloader {
   static Future<Uint8List?> _downloadBytes(
     Uri uri, {
     http.Client? client,
+    int maxBytes = maxDownloadBytes,
+    void Function(double progress)? onProgress,
     Stream<List<int>> Function(Uri uri)? debugResponseStream,
     int? debugContentLength,
   }) async {
@@ -395,6 +403,8 @@ class FileDownloader {
       return readBoundedResponseStream(
         debugResponseStream(uri),
         contentLength: debugContentLength,
+        maxBytes: maxBytes,
+        onProgress: onProgress,
       );
     }
     final bool ownsClient = client == null;
@@ -432,7 +442,7 @@ class FileDownloader {
           return null;
         }
         if (response.contentLength != null &&
-            response.contentLength! > maxDownloadBytes) {
+            response.contentLength! > maxBytes) {
           final sub = response.stream.listen((_) {});
           await sub.cancel();
           throw StateError(
@@ -442,6 +452,8 @@ class FileDownloader {
         return await readBoundedResponseStream(
           response.stream,
           contentLength: response.contentLength,
+          maxBytes: maxBytes,
+          onProgress: onProgress,
         );
       }
       return null;
@@ -449,6 +461,45 @@ class FileDownloader {
       if (ownsClient) {
         activeClient.close();
       }
+    }
+  }
+
+  /// Downloads a remote image or video into memory after validating URL safety,
+  /// redirect targets, byte bounds, and rejecting HTML/script polyglot payloads.
+  static Future<Uint8List?> downloadBytes(
+    String remoteUrl, {
+    int maxBytes = maxDownloadBytes,
+    void Function(double progress)? onProgress,
+    http.Client? client,
+    @visibleForTesting Stream<List<int>> Function(Uri uri)? debugResponseStream,
+    @visibleForTesting int? debugContentLength,
+  }) async {
+    try {
+      if (!isSafeRemoteDownloadUrl(remoteUrl)) {
+        throw ArgumentError('Unsafe remote media URL');
+      }
+      final uri = Uri.parse(remoteUrl.trim());
+      final bytes = await _downloadBytes(
+        uri,
+        client: client,
+        maxBytes: maxBytes,
+        onProgress: onProgress,
+        debugResponseStream: debugResponseStream,
+        debugContentLength: debugContentLength,
+      );
+      if (bytes == null || bytes.isEmpty) return null;
+      if (hasActivePolyglotPayload(bytes)) {
+        throw ArgumentError('Active HTML/script polyglot payload rejected');
+      }
+      return bytes;
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_commons',
+        operation: 'downloadBytes',
+      );
+      return null;
     }
   }
 

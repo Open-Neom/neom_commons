@@ -26,6 +26,32 @@ import 'file_downloader.dart';
 
 class ShareUtilities {
 
+  static Future<bool> shareLocalFile({
+    required String filePath,
+    String? text,
+    String? mimeType,
+  }) async {
+    if (kIsWeb || filePath.trim().isEmpty) return false;
+    try {
+      final shareResult = await SharePlus.instance.share(
+        ShareParams(
+          text: (text != null && text.trim().isNotEmpty) ? text : null,
+          files: [XFile(filePath, mimeType: mimeType)],
+          sharePositionOrigin: const Rect.fromLTWH(0, 0, 100, 100),
+        ),
+      );
+      return shareResult.status != ShareResultStatus.unavailable;
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_commons',
+        operation: 'shareLocalFile',
+      );
+      return false;
+    }
+  }
+
   static Future<void> shareApp() async {
     String sharedText = '${MessageTranslationConstants.shareAppMsg.tr}\n'
         '${AppProperties.getLinksUrl()}';

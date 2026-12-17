@@ -13,6 +13,7 @@ import 'package:neom_core/utils/enums/app_in_use.dart';
 import 'package:neom_core/utils/enums/itemlist_type.dart';
 import 'package:neom_core/utils/enums/profile_type.dart';
 import 'package:neom_core/utils/enums/subscription_level.dart';
+import 'package:neom_core/utils/enums/subscription_status.dart';
 import 'package:neom_core/utils/enums/user_role.dart';
 import 'package:neom_core/utils/enums/verification_level.dart';
 import 'package:sint/sint.dart';
@@ -20,6 +21,7 @@ import 'package:sint/sint.dart';
 import '../app_flavour.dart';
 import '../utils/admineom_sso_launcher.dart';
 import '../utils/app_alerts.dart';
+import '../utils/auth_guard.dart';
 import '../utils/constants/app_constants.dart';
 import '../utils/constants/app_page_id_constants.dart';
 import '../utils/constants/translations/app_translation_constants.dart';
@@ -35,6 +37,34 @@ import 'widgets/custom_widgets.dart';
 
 class AppDrawer extends StatelessWidget {
   const AppDrawer({super.key});
+
+  /// True when the user holds an active creator-tier subscription
+  /// (`SubscriptionLevel.creator` / Plan Posiciónate or higher), has support+
+  /// staff role, or is a legacy verified creator without a lower/expired
+  /// subscription record overriding it.
+  static bool hasRequiredReleaseSubscription(AppDrawerController controller) {
+    final userRole =
+        controller.user?.userRole.value ?? UserRole.subscriber.value;
+    if (userRole >= UserRole.support.value) return true;
+
+    final userService = controller.userServiceImpl;
+    final sub = userService?.userSubscription;
+    if (sub != null) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final notExpired = sub.endDate <= 0 || sub.endDate > now;
+      final isActiveStatus = sub.status == SubscriptionStatus.active ||
+          sub.status == SubscriptionStatus.trial ||
+          sub.isInGracePeriod;
+      return notExpired &&
+          isActiveStatus &&
+          (sub.level?.value ?? SubscriptionLevel.freemium.value) >=
+              SubscriptionLevel.creator.value;
+    }
+
+    final verificationLevel = userService?.profile.verificationLevel.value ??
+        VerificationLevel.none.value;
+    return verificationLevel >= VerificationLevel.creator.value;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -57,91 +87,120 @@ class AppDrawer extends StatelessWidget {
                       _menuHeader(context, controller),
                       const Divider(),
                       // if(Sint.isRegistered<ProfileService>()) drawerRowOption(AppDrawerMenu.profile,  const Icon(Icons.person), context),
-                      if(AppFlavour.showBooksLibrary())
-                        drawerRowOption(AppDrawerMenu.digitalLibrary, const Icon(Icons.menu_book_outlined), context),
-                      if(AppFlavour.showFounding())
-                        drawerRowOption(AppDrawerMenu.crowdfunding, const Icon(Icons.rocket_launch_outlined), context),
-                      if(AppFlavour.showGames())
-                        drawerRowOption(AppDrawerMenu.games, const FaIcon(FontAwesomeIcons.gamepad), context),
-                      if(AppFlavour.showBlog())
-                        drawerRowOption(AppDrawerMenu.inspiration, const FaIcon(FontAwesomeIcons.filePen), context),
-                      if(AppFlavour.showBands())
-                        drawerRowOption(AppDrawerMenu.collectives, const Icon(Icons.people), context),
-                      if(AppConfig.instance.appInUse == AppInUse.g && !AppConfig.instance.isGuestMode)
-                        drawerRowOption(AppDrawerMenu.giglists, const Icon(Icons.queue_music_rounded), context),
-                      if(AppFlavour.showVst())
-                        drawerRowOption(AppDrawerMenu.vst, const FaIcon(FontAwesomeIcons.guitar), context),
-                      if(AppFlavour.showDaw())
-                        drawerRowOption(AppDrawerMenu.daw, const FaIcon(FontAwesomeIcons.sliders), context),
-                      if(AppConfig.instance.appInUse == AppInUse.g)
-                        drawerRowOption(AppDrawerMenu.gigMastering, const Icon(Icons.auto_awesome_rounded), context),
-                      if(AppFlavour.showLearning())
-                        drawerRowOption(AppDrawerMenu.learning, const Icon(Icons.school), context),
-                      if(AppFlavour.showServices())
-                        drawerRowOption(AppDrawerMenu.appItemQuotation, const Icon(Icons.calculate_outlined), context),
-                      if(AppFlavour.isNeomApp()
-                          && (controller.user?.userRole.value ?? UserRole.subscriber.value) >= UserRole.admin.value)
+                      if (AppConfig.instance.appInUse == AppInUse.e) ...[
+                        // Grupo 1: Inspiración · Aprender · Juegos
+                        if (AppFlavour.showBlog())
+                          drawerRowOption(AppDrawerMenu.inspiration, const FaIcon(FontAwesomeIcons.filePen), context),
+                        if (AppFlavour.showLearning())
+                          drawerRowOption(AppDrawerMenu.learning, const Icon(Icons.school), context),
+                        if (AppFlavour.showGames())
+                          drawerRowOption(AppDrawerMenu.games, const FaIcon(FontAwesomeIcons.gamepad), context),
+                        const Divider(),
+                        // Grupo 2: Cotiza tu libro · Fondeo colectivo
+                        if (AppFlavour.showServices())
+                          drawerRowOption(AppDrawerMenu.appItemQuotation, const Icon(Icons.calculate_outlined), context),
+                        if (AppFlavour.showFounding())
+                          drawerRowOption(AppDrawerMenu.crowdfunding, const Icon(Icons.rocket_launch_outlined), context),
+                        const Divider(),
+                        // Grupo 3: Suscripción · Posiciona tu libro · Cartera · Dashboard
+                        drawerRowOption(
+                          AppDrawerMenu.subscription,
+                          const Icon(Icons.workspace_premium_outlined),
+                          context,
+                        ),
+                        if (!AppConfig.instance.isGuestMode &&
+                            AppFlavour.showReleaseUpload() &&
+                            hasRequiredReleaseSubscription(controller))
+                          drawerRowOption(
+                            AppDrawerMenu.releaseUpload,
+                            Icon(AppFlavour.getAppItemIcon()),
+                            context,
+                          ),
+                        if (!AppConfig.instance.isGuestMode && AppFlavour.showWallet())
+                          drawerRowOption(
+                            AppDrawerMenu.wallet,
+                            const Icon(Icons.account_balance_wallet_outlined),
+                            context,
+                          ),
+                        if (!AppConfig.instance.isGuestMode &&
+                            hasRequiredReleaseSubscription(controller))
+                          drawerRowOption(
+                            AppDrawerMenu.dashboard,
+                            const Icon(Icons.analytics),
+                            context,
+                          ),
+                        const Divider(),
+                      ] else ...[
+                        if(AppFlavour.showBooksLibrary())
+                          drawerRowOption(AppDrawerMenu.digitalLibrary, const Icon(Icons.menu_book_outlined), context),
+                        if(AppFlavour.showFounding())
+                          drawerRowOption(AppDrawerMenu.crowdfunding, const Icon(Icons.rocket_launch_outlined), context),
+                        if(AppFlavour.showGames())
+                          drawerRowOption(AppDrawerMenu.games, const FaIcon(FontAwesomeIcons.gamepad), context),
+                        if(AppFlavour.showBlog())
+                          drawerRowOption(AppDrawerMenu.inspiration, const FaIcon(FontAwesomeIcons.filePen), context),
+                        if(AppFlavour.showBands())
+                          drawerRowOption(AppDrawerMenu.collectives, const Icon(Icons.people), context),
+                        if(AppConfig.instance.appInUse == AppInUse.g && !AppConfig.instance.isGuestMode)
+                          drawerRowOption(AppDrawerMenu.giglists, const Icon(Icons.queue_music_rounded), context),
+                        if(AppFlavour.showVst())
+                          drawerRowOption(AppDrawerMenu.vst, const FaIcon(FontAwesomeIcons.guitar), context),
+                        if(AppFlavour.showDaw())
+                          drawerRowOption(AppDrawerMenu.daw, const FaIcon(FontAwesomeIcons.sliders), context),
+                        if(AppConfig.instance.appInUse == AppInUse.g)
+                          drawerRowOption(AppDrawerMenu.gigMastering, const Icon(Icons.auto_awesome_rounded), context),
+                        if(AppFlavour.showLearning())
+                          drawerRowOption(AppDrawerMenu.learning, const Icon(Icons.school), context),
+                        if(AppFlavour.showServices())
+                          drawerRowOption(AppDrawerMenu.appItemQuotation, const Icon(Icons.calculate_outlined), context),
+                        if(AppFlavour.isNeomApp()
+                            && (controller.user?.userRole.value ?? UserRole.subscriber.value) >= UserRole.admin.value)
+                          Column(
+                            children: [
+                              drawerRowOption(AppDrawerMenu.frequencies, Icon(AppFlavour.getInstrumentIcon()), context),
+                              if(Sint.isRegistered<UserService>()) drawerRowOption(AppDrawerMenu.presets, const Icon(Icons.surround_sound_outlined), context),
+                            ],
+                          ),
+                        if(!AppFlavour.isNeomApp()) //TODO Not implemented on "C" app yet
+                          drawerRowOption(AppDrawerMenu.requests, const Icon(Icons.email), context),
                         Column(
                           children: [
-                            drawerRowOption(AppDrawerMenu.frequencies, Icon(AppFlavour.getInstrumentIcon()), context),
-                            if(Sint.isRegistered<UserService>()) drawerRowOption(AppDrawerMenu.presets, const Icon(Icons.surround_sound_outlined), context),
-                          ],
-                        ),
-                      if(!AppFlavour.isNeomApp()) //TODO Not implemented on "C" app yet
-                        drawerRowOption(AppDrawerMenu.requests, const Icon(Icons.email), context),
-                      ///DEPRECATED - Moved to shopHub in neom_shop
-                      // if(
-                      // ///DEPRECATED - AS VERIFICATIONLEVEL IS BEING USED NOW AND ITS MORE RELEVANT
-                      // (controller.userServiceImpl?.profile.verificationLevel.value
-                      //         ?? VerificationLevel.none.value) >= VerificationLevel.creator.value
-                      //     || (controller.user?.userRole.value ?? UserRole.subscriber.value) >= UserRole.support.value)
-                      //   Column(
-                      //     children: [
-                      //       if(AppFlavour.showNupale())
-                      //       drawerRowOption(AppDrawerMenu.nupale, const FaIcon(FontAwesomeIcons.bookOpenReader), context),
-                      //       if(AppFlavour.showCasete())
-                      //       drawerRowOption(AppDrawerMenu.casete, const FaIcon(FontAwesomeIcons.solidFileAudio), context),
-                      //     ],
-                      //   ),
-                      Column(
-                        children: [
-                          const Divider(),
-                          if(AppFlavour.showServices())
-                            Column(
-                              children: [
-                                drawerRowOption(AppDrawerMenu.services, const Icon(Icons.room_service), context),
-                                const Divider(),
-                              ],
-                            ),
-                          if(AppFlavour.showWallet() && !AppConfig.instance.isGuestMode)
-                            drawerRowOption(AppDrawerMenu.wallet, const Icon(Icons.account_balance_wallet_outlined), context),
-                          if(AppConfig.instance.appInUse == AppInUse.g && !AppConfig.instance.isGuestMode
-                              && (controller.appProfile.value?.type == ProfileType.appArtist
-                                  || (controller.userServiceImpl?.profile.verificationLevel.value ?? 0) >= VerificationLevel.creator.value
-                                  || (controller.user?.userRole.value ?? 0) >= UserRole.support.value))
-                            Column(
+                            const Divider(),
+                            if(AppFlavour.showServices())
+                              Column(
+                                children: [
+                                  drawerRowOption(AppDrawerMenu.services, const Icon(Icons.room_service), context),
+                                  const Divider(),
+                                ],
+                              ),
+                            if(AppFlavour.showWallet() && !AppConfig.instance.isGuestMode)
+                              drawerRowOption(AppDrawerMenu.wallet, const Icon(Icons.account_balance_wallet_outlined), context),
+                            if(AppConfig.instance.appInUse == AppInUse.g && !AppConfig.instance.isGuestMode
+                                && (controller.appProfile.value?.type == ProfileType.appArtist
+                                    || (controller.userServiceImpl?.profile.verificationLevel.value ?? 0) >= VerificationLevel.creator.value
+                                    || (controller.user?.userRole.value ?? 0) >= UserRole.support.value))
+                              Column(
+                                children: [
+                                  if(AppFlavour.showReleaseUpload())
+                                    drawerRowOption(AppDrawerMenu.releaseUpload, Icon(AppFlavour.getAppItemIcon()), context),
+                                  drawerRowOption(AppDrawerMenu.casete, const Icon(Icons.analytics_outlined), context),
+                                  const Divider(),
+                                ],
+                              )
+                            else if(((controller.userServiceImpl?.profile.verificationLevel.value
+                                ?? VerificationLevel.none.value) >= VerificationLevel.creator.value
+                                || (controller.user?.userRole.value ?? UserRole.subscriber.value) >= UserRole.support.value)
+                            ) Column(
                               children: [
                                 if(AppFlavour.showReleaseUpload())
                                   drawerRowOption(AppDrawerMenu.releaseUpload, Icon(AppFlavour.getAppItemIcon()), context),
-                                drawerRowOption(AppDrawerMenu.casete, const Icon(Icons.analytics_outlined), context),
+                                drawerRowOption(AppDrawerMenu.dashboard, const Icon(Icons.analytics), context),
                                 const Divider(),
                               ],
-                            )
-                          else if(((controller.userServiceImpl?.profile.verificationLevel.value
-                              ?? VerificationLevel.none.value) >= VerificationLevel.creator.value
-                              || (controller.user?.userRole.value ?? UserRole.subscriber.value) >= UserRole.support.value)
-                          ) Column(
-                            children: [
-                              if(AppFlavour.showReleaseUpload())
-                                drawerRowOption(AppDrawerMenu.releaseUpload, Icon(AppFlavour.getAppItemIcon()), context),
-                              drawerRowOption(AppDrawerMenu.dashboard, const Icon(Icons.analytics), context),
-                              const Divider(),
-                            ],
-                          ),
-                          ///NOT READY FOR THIS FUNCITONALITY OF CROWDFUNDING - AppInUse.e Usage
-                          // _menuListRowButton(AppConstants.crowdfunding, const FaIcon(FontAwesomeIcons.gifts), true, context),
-                        ],
-                      ),
+                            ),
+                          ],
+                        ),
+                      ],
                       ///DEPRECATED - Moved to shopHub in neom_shop
                       // if(AppFlavour.showWallet() && ((controller.userServiceImpl?.profile.verificationLevel.value
                       //     ?? VerificationLevel.none.value) >= VerificationLevel.creator.value
@@ -160,7 +219,6 @@ class AppDrawer extends StatelessWidget {
                         Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Divider(),
                             const Padding(
                               padding: EdgeInsets.fromLTRB(16, 6, 16, 2),
                               child: Row(
@@ -202,6 +260,7 @@ class AppDrawer extends StatelessWidget {
                                 context: context,
                               ),
                             ),
+                            const Divider(),
                           ],
                         ),
                       if(AppConfig.instance.appInUse == AppInUse.g && !AppConfig.instance.isGuestMode)
@@ -246,7 +305,8 @@ class AppDrawer extends StatelessWidget {
                       if(AdmineomSsoLauncher.canAccess(minimumRole: UserRole.support))
                         Column(
                           children: [
-                            const Divider(),
+                            if (AppConfig.instance.appInUse != AppInUse.e)
+                              const Divider(),
                             ListTile(
                               onTap: () {
                                 Scaffold.maybeOf(context)?.closeDrawer();
@@ -273,6 +333,8 @@ class AppDrawer extends StatelessWidget {
                                 color: Colors.white54,
                               ),
                             ),
+                            if (AppConfig.instance.appInUse == AppInUse.e)
+                              const Divider(),
                           ],
                         ),
                       if(Sint.isRegistered<SettingsService>()) drawerRowOption(AppDrawerMenu.settings, const Icon(Icons.settings), context),
@@ -357,8 +419,22 @@ class AppDrawer extends StatelessWidget {
       return customInkWell(
         context: context,
         onPressed: () {
-          if(isLoginEnable) {
-            Sint.offAllNamed(AppRouteConstants.login);
+          if (isLoginEnable) {
+            final safeReturn = AuthGuard.sanitizeRedirectRoute(Sint.currentRoute);
+            final shouldReturn = safeReturn != null &&
+                safeReturn != AppRouteConstants.root &&
+                safeReturn != AppRouteConstants.home;
+            if (shouldReturn) {
+              AuthGuard.pendingRedirectRoute = safeReturn;
+              AuthGuard.pendingRedirectArgs = Sint.arguments;
+            }
+            AppConfig.instance.isGuestMode = false;
+            Sint.offAllNamed(
+              AppRouteConstants.login,
+              arguments: shouldReturn
+                  ? {'nextRoute': safeReturn, 'nextArgs': Sint.arguments}
+                  : null,
+            );
           }
         },
         child: ConstrainedBox(
@@ -420,7 +496,10 @@ class AppDrawer extends StatelessWidget {
     }
 
 
-    return Row(children: widgets);
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: widgets,
+    );
   }
 
   ListTile drawerRowOption(AppDrawerMenu selectedMenu, Icon icon, BuildContext context, {bool isEnabled = true}) {
@@ -452,6 +531,13 @@ class AppDrawer extends StatelessWidget {
             case AppDrawerMenu.services:
               Sint.toNamed(AppRouteConstants.services);
               break;
+            case AppDrawerMenu.subscription:
+              AuthGuard.protect(
+                context,
+                () => Sint.toNamed(AppRouteConstants.subscriptionPlans),
+                redirectRoute: AppRouteConstants.subscriptionPlans,
+              );
+              break;
             case AppDrawerMenu.requests:
               Sint.toNamed(AppRouteConstants.request);
               break;
@@ -459,7 +545,11 @@ class AppDrawer extends StatelessWidget {
               Sint.toNamed(AppRouteConstants.booking);
               break;
             case AppDrawerMenu.directory:
-              Sint.toNamed(AppRouteConstants.directory);
+              AuthGuard.protect(
+                context,
+                () => Sint.toNamed(AppRouteConstants.directory),
+                redirectRoute: AppRouteConstants.directory,
+              );
               break;
             case AppDrawerMenu.wallet:
               Sint.toNamed(AppRouteConstants.wallet);
@@ -577,11 +667,13 @@ class AppDrawer extends StatelessWidget {
       title: customText(
         selectedMenu == AppDrawerMenu.collectives
             ? AppTranslationConstants.collectives.tr
-            : selectedMenu == AppDrawerMenu.dashboard
-                ? TextUtilities.capitalizeFirstLetter(
-                    AppTranslationConstants.dashboard.tr,
-                  )
-                : selectedMenu.name.tr,
+            : selectedMenu == AppDrawerMenu.subscription
+                ? AppTranslationConstants.subscription.tr
+                : selectedMenu == AppDrawerMenu.dashboard
+                    ? TextUtilities.capitalizeFirstLetter(
+                        AppTranslationConstants.dashboard.tr,
+                      )
+                    : selectedMenu.name.tr,
         textAlign: TextAlign.start,
         style: TextStyle(
           fontSize: 20,

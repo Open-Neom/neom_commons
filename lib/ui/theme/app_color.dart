@@ -37,6 +37,10 @@ class AppColor {
       case AppInUse.b:
         mainColor = const Color(0xFF28B5C0);
         break;
+      case AppInUse.n:
+        // Neom Care — Cyberneom-sibling deep violet-obsidian physical suite
+        mainColor = const Color.fromRGBO(94, 36, 126, 1);
+        break;
       default:
         mainColor = const Color.fromRGBO(110, 40, 140, 1);
     }
@@ -65,6 +69,8 @@ class AppColor {
         return const Color.fromRGBO(28, 50, 55, 1);
       case AppInUse.b:
         return const Color(0xFF28B5C0);
+      case AppInUse.n:
+        return const Color.fromRGBO(94, 36, 126, 1);
       default:
         return const Color.fromRGBO(110, 40, 140, 1);
     }
@@ -149,6 +155,8 @@ class AppColor {
         return const Color.fromRGBO(18, 35, 38, 1);
       case AppInUse.b:
         return const Color(0xFF1E7E8B);
+      case AppInUse.n:
+        return const Color(0xFF3A1B4E);
       default:
         return bondiBlue75;
     }
@@ -173,6 +181,8 @@ class AppColor {
       case AppInUse.c:
       case AppInUse.o:
         return const Color.fromRGBO(140, 60, 180, 1); // Cyberneom purple
+      case AppInUse.n:
+        return const Color(0xFFB86BFF); // Neom Care Cyberneom-twin amethyst
       default:
         return Colors.white;
     }

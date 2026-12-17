@@ -71,7 +71,6 @@ bool isSameOriginWebImageBlobUrl(
 
 /// Validates whether [rawUrl] uses a safe scheme and origin for browser `<img>`
 /// rendering without triggering SVG XSS or unsolicited Local Network Access.
-@visibleForTesting
 bool isAllowedWebImageUrl(String rawUrl) {
   final trimmed = rawUrl.trim();
   if (trimmed.isEmpty ||

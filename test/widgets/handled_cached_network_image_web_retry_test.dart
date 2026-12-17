@@ -241,4 +241,47 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
+
+  testWidgets(
+    'default real detached probe loads eagerly instead of stalling on shimmer',
+    (tester) async {
+      // Exercise the production _createHtmlImageElement() path without mocking.
+      debugWebNetworkImageProbeFactory = null;
+      final url = imageUrl('default-real-eager-probe');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HandledCachedNetworkImage(
+              url,
+              height: 200,
+              width: 200,
+              enableFullScreen: false,
+              placeholder: const Text('Loading artwork'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.runAsync(() async {
+        final elapsed = Stopwatch()..start();
+        while (find.byType(HtmlElementView).evaluate().isEmpty) {
+          if (elapsed.elapsed >= const Duration(seconds: 5)) {
+            throw TestFailure(
+              'Default web probe stalled on placeholder for 5s '
+              '(detached <img> may have loading="lazy").',
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+
+      expect(find.text('Loading artwork'), findsNothing);
+      expect(find.text('Failed to load'), findsNothing);
+      expect(find.byType(HtmlElementView), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 }

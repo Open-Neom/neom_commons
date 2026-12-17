@@ -24,8 +24,10 @@ class AppDrawerController extends SintController implements AppDrawerService {
     user = userServiceImpl?.user;
     appProfile.value = userServiceImpl?.profile;
 
-    Sint.find<HomeService>().mediaPlayerEnabled = false;
-    if(user?.subscriptionId.isEmpty ?? true) initializeSubscriptionService();
+    if (Sint.isRegistered<HomeService>()) {
+      Sint.find<HomeService>().mediaPlayerEnabled = false;
+    }
+    initializeSubscriptionService();
   }
 
   @override
@@ -38,7 +40,8 @@ class AppDrawerController extends SintController implements AppDrawerService {
   void onClose() {
     super.onClose();
     AppConfig.logger.t("Drawer Controller Closed");
-    if(AppConfig.instance.appInfo.mediaPlayerEnabled) {
+    if (AppConfig.instance.appInfo.mediaPlayerEnabled &&
+        Sint.isRegistered<HomeService>()) {
       Sint.find<HomeService>().mediaPlayerEnabled = true;
     }
   }

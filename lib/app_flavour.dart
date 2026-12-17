@@ -708,7 +708,7 @@ class AppFlavour {
       case AppInUse.c:
         return false;
       case AppInUse.e:
-        return true;
+        return false;
       case AppInUse.g:
         return false;
       case AppInUse.o:
@@ -718,6 +718,15 @@ class AppFlavour {
     }
 
     return false;
+  }
+
+  static bool showAppBarEventsBtn() {
+    switch (AppConfig.instance.appInUse) {
+      case AppInUse.e:
+        return true;
+      default:
+        return false;
+    }
   }
 
   static MediaItemType getDefaultItemType() {
@@ -985,15 +994,15 @@ class AppFlavour {
   }
 
   /// Whether this app shows contextual ads & internal house ads to non-subscribers.
-  /// Gigmeout has no ads active yet.
+  /// Gigmeout has no ads active yet; Blup is offline-first and strictly ad-free.
   static bool showAds() {
     switch(AppConfig.instance.appInUse) {
       case AppInUse.g: // Gigmeout — no ads active yet
+      case AppInUse.b: // Blup — offline-first, no ads
         return false;
       case AppInUse.c: // Cyberneom
       case AppInUse.e: // EMXI
       case AppInUse.i: // Itzli
-      case AppInUse.b: // Blup
       case AppInUse.o: // Open Neom
         return true;
       default:
@@ -1171,7 +1180,7 @@ class AppFlavour {
       case AppInUse.c:
         return SubscriptionLevel.basic;
       case AppInUse.e:
-        return SubscriptionLevel.plus;
+        return SubscriptionLevel.basic;
       case AppInUse.g:
         return SubscriptionLevel.basic;
       case AppInUse.o:

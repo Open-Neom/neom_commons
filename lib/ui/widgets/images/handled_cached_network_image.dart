@@ -91,13 +91,16 @@ class _HandledCachedNetworkImageState extends State<HandledCachedNetworkImage> {
     }
   }
 
+  bool _isAllowedUrl(String url) =>
+      kIsWeb ? isAllowedWebImageUrl(url) : isValidNetworkImageUrl(url);
+
   String get _effectiveUrl {
     final trimmed = widget.mediaUrl.trim();
-    if (isValidNetworkImageUrl(trimmed)) {
+    if (_isAllowedUrl(trimmed)) {
       return trimmed;
     }
     final fallback = AppProperties.getAppLogoUrl().trim();
-    if (isValidNetworkImageUrl(fallback)) {
+    if (_isAllowedUrl(fallback)) {
       return fallback;
     }
     return '';

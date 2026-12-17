@@ -41,6 +41,34 @@ class FileSystemUtilities {
     return directory.path;
   }
 
+  /// Writes [bytes] into the app's temporary directory under a sanitized
+  /// [fileName] and returns its path. Returns empty string on web or error.
+  static Future<String> writeTempFile({
+    required List<int> bytes,
+    required String fileName,
+  }) async {
+    if (kIsWeb || bytes.isEmpty) return '';
+    try {
+      final dir = await getTemporaryDirectory();
+      final safeName = getFileNameWithExtension(fileName)
+          .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+      final cleanName = safeName.isEmpty ? 'media.bin' : safeName;
+      final outPath =
+          '${dir.path}/${DateTime.now().microsecondsSinceEpoch}_$cleanName';
+      final file = File(outPath);
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } catch (e, st) {
+      NeomErrorLogger.recordError(
+        e,
+        st,
+        module: 'neom_commons',
+        operation: 'writeTempFile',
+      );
+      return '';
+    }
+  }
+
   static Future<File> getFileFromPath(String filePath) async {
     File file = File('');
     if (kIsWeb || !isSafeLocalFilePathOrUri(filePath)) {

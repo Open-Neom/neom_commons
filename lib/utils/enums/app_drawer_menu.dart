@@ -10,6 +10,7 @@ enum AppDrawerMenu {
   inbox("inbox"),
   calendar("calendar"),
   services("services"),
+  subscription("subscription"),
   requests("requests"),
   booking("booking"),
   directory("directory"),

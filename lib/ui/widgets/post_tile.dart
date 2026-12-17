@@ -155,6 +155,14 @@ class _PostTileState extends State<PostTile> with SingleTickerProviderStateMixin
                     top: 6,
                     right: 6,
                     child: _VideoIndicator(),
+                  )
+                else if (widget.post.type == PostType.image && widget.post.isAlbum)
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: _CarouselIndicator(
+                      count: widget.post.effectiveMediaUrls.length,
+                    ),
                   ),
 
                 // Event indicator
@@ -255,6 +263,45 @@ class _VideoIndicator extends StatelessWidget {
         Icons.play_arrow_rounded,
         size: 16,
         color: Colors.white,
+      ),
+    );
+  }
+}
+
+/// Multi-image album carousel indicator icon
+class _CarouselIndicator extends StatelessWidget {
+  final int count;
+
+  const _CarouselIndicator({required this.count});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.collections_rounded,
+            size: 14,
+            color: Colors.white,
+          ),
+          if (count > 1) ...[
+            const SizedBox(width: 3),
+            Text(
+              '$count',
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

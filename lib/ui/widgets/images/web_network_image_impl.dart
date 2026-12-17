@@ -131,7 +131,6 @@ bool isSameOriginWebImageBlobUrl(
 /// Validates whether [rawUrl] uses a safe scheme and origin for browser `<img>`
 /// rendering without triggering SVG XSS or unsolicited Local Network Access
 /// (`local-network` / `loopback-network`) prompts.
-@visibleForTesting
 bool isAllowedWebImageUrl(String rawUrl) {
   final trimmed = rawUrl.trim();
   if (trimmed.isEmpty ||
@@ -209,7 +208,10 @@ String optimizeGoogleWebImageUrl(String url, {int size = 96}) {
 double? _finitePositiveDimension(double? value) =>
     (value != null && value.isFinite && value > 0) ? value : null;
 
-JSObject _createHtmlImageElement({required bool isSameOrigin}) {
+JSObject _createHtmlImageElement({
+  required bool isSameOrigin,
+  bool lazy = false,
+}) {
   final doc = globalContext['document'];
   if (doc == null || !doc.isA<JSObject>()) {
     throw StateError('DOM document is unavailable');
@@ -219,7 +221,13 @@ JSObject _createHtmlImageElement({required bool isSameOrigin}) {
     'img'.toJS,
   );
   img['decoding'] = 'async'.toJS;
-  img['loading'] = 'lazy'.toJS;
+  // Never set `loading = 'lazy'` on detached probe <img> elements: browsers
+  // defer fetching off-DOM lazy images indefinitely, so neither `load` nor
+  // `error` fires and HandledCachedNetworkImage stays stuck on its shimmer
+  // placeholder forever. Mounted HtmlElementView images also default to eager
+  // because Flutter scrollables already virtualize off-screen children and
+  // clipped platform views can delay IntersectionObserver.
+  img['loading'] = (lazy ? 'lazy' : 'eager').toJS;
   img['referrerPolicy'] = (isSameOrigin
           ? 'strict-origin-when-cross-origin'
           : 'no-referrer')
@@ -382,12 +390,17 @@ class _WebNativeImageState extends State<_WebNativeImage> {
     }
 
     _state = _LoadState.loading;
+    var resolvingSync = true;
     void settle(_LoadState outcome) {
       if (!mounted || generation != _loadGeneration) return;
       _cancelProbe();
       _recordOutcome(url, outcome);
       if (_state == outcome) return;
-      setState(() => _state = outcome);
+      if (resolvingSync) {
+        _state = outcome;
+      } else {
+        setState(() => _state = outcome);
+      }
     }
 
     try {
@@ -397,7 +410,7 @@ class _WebNativeImageState extends State<_WebNativeImage> {
           isSameOriginWebImageBlobUrl(url) ||
           _checkSameOriginCandidate(url);
       final probe = debugWebNetworkImageProbeFactory?.call() ??
-          _createHtmlImageElement(isSameOrigin: sameOrigin);
+          _createHtmlImageElement(isSameOrigin: sameOrigin, lazy: false);
       final onLoad = ((JSAny? _) {
         settle(_LoadState.loaded);
       }).toJS;
@@ -412,6 +425,8 @@ class _WebNativeImageState extends State<_WebNativeImage> {
       probe['src'] = url.toJS;
     } catch (_) {
       settle(_LoadState.failed);
+    } finally {
+      resolvingSync = false;
     }
   }
 
@@ -464,7 +479,7 @@ String _resolveViewType({
   ui_web.platformViewRegistry.registerViewFactory(
     viewType,
     (int viewId) {
-      final img = _createHtmlImageElement(isSameOrigin: sameOrigin);
+      final img = _createHtmlImageElement(isSameOrigin: sameOrigin, lazy: false);
       final styleAny = img['style'];
       if (styleAny != null && styleAny.isA<JSObject>()) {
         final style = styleAny as JSObject;
