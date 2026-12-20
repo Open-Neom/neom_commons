@@ -7,6 +7,7 @@ import 'package:neom_commons/app_flavour.dart';
 import 'package:neom_commons/ui/theme/app_color.dart';
 import 'package:neom_core/app_properties.dart';
 import 'package:neom_core/domain/model/event.dart';
+import 'package:neom_core/domain/model/neom/neom_session_post_data.dart';
 import 'package:neom_core/domain/model/post.dart';
 import 'package:neom_core/utils/constants/app_route_constants.dart';
 import 'package:neom_core/utils/enums/post_type.dart';
@@ -219,6 +220,59 @@ class _PostTileState extends State<PostTile> with SingleTickerProviderStateMixin
   }
 
   Widget _buildThumbnail() {
+    if (widget.post.type == PostType.neomSession) {
+      final session = NeomSessionPostData.tryParse(widget.post.caption);
+      final primary = Color(session?.primaryColorValue ?? 0xFF0095B6);
+      final glow = Color(session?.glowColorValue ?? 0xFF64FFDA);
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color.lerp(const Color(0xFF0E1326), primary, 0.35)!,
+              const Color(0xFF090C18),
+            ],
+          ),
+        ),
+        padding: const EdgeInsets.all(8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              session?.symbolGlyph == '👁'
+                  ? '◎'
+                  : (session?.symbolGlyph ?? 'ॐ'),
+              style: TextStyle(
+                color: glow,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${session?.formattedFrequency ?? '432'} Hz',
+              style: const TextStyle(
+                color: Colors.white,
+                fontFamily: 'Courier',
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            if (session != null && session.hasOmming)
+              Text(
+                'ॐ ${session.omCount > 0 ? session.omCount : session.formattedOmmingTime}',
+                style: const TextStyle(
+                  color: Color(0xFF69F0AE),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+
     String imageUrl;
 
     switch (widget.post.type) {
