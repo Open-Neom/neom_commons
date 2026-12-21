@@ -159,7 +159,9 @@ class NeomSessionPostCard extends StatelessWidget {
                     accent: const Color(0xFF64B5F6),
                     label: isEs ? 'DURACIÓN' : 'DURATION',
                     value: data.formattedDuration,
-                    sub: data.breathCycles > 0
+                    sub: data.hasBreathTelemetry
+                        ? '${data.detectedBreathRpm.toStringAsFixed(1)} rpm'
+                        : data.breathCycles > 0
                         ? (isEs
                               ? '${data.breathCycles} resp.'
                               : '${data.breathCycles} breaths')
@@ -286,6 +288,81 @@ class NeomSessionPostCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ],
+                ),
+              ),
+            ],
+
+            // ── 3b. Measured Breathing Rate Telemetry Strip ──
+            if (data.hasBreathTelemetry) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('neom-session-breath-strip'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      const Color(0xFF4FC3F7).withValues(alpha: 0.14),
+                      const Color(0xFF80DEEA).withValues(alpha: 0.08),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: const Color(0xFF4FC3F7).withValues(alpha: 0.38),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.air_rounded,
+                      color: Color(0xFF4FC3F7),
+                      size: 16,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        data.detectedBreathCount > 0
+                            ? (isEs
+                                  ? 'Respiración · ${data.detectedBreathRpm.toStringAsFixed(1)} resp/min (${data.detectedBreathCount} ciclos)'
+                                  : 'Breathing · ${data.detectedBreathRpm.toStringAsFixed(1)} bpm (${data.detectedBreathCount} cycles)')
+                            : (isEs
+                                  ? 'Respiración · ${data.detectedBreathRpm.toStringAsFixed(1)} resp/min'
+                                  : 'Breathing · ${data.detectedBreathRpm.toStringAsFixed(1)} breaths/min'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (data.breathSensorSource.isNotEmpty)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF4FC3F7).withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          switch (data.breathSensorSource) {
+                            'webcam' => isEs ? 'Cámara' : 'Camera',
+                            'mic+webcam' => isEs ? 'Mic + Cám' : 'Mic + Cam',
+                            _ => 'Mic',
+                          },
+                          style: const TextStyle(
+                            color: Color(0xFF81D4FA),
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -427,9 +504,13 @@ class NeomSessionPostCard extends StatelessWidget {
                         Icon(Icons.waves_rounded, size: 14, color: glow),
                         const SizedBox(width: 5),
                         Text(
-                          isEs
-                              ? 'Sintonizar ${data.formattedFrequency} Hz →'
-                              : 'Tune ${data.formattedFrequency} Hz →',
+                          data.hasFullTemplate
+                              ? (isEs
+                                    ? 'Sintonizar sesión · ${data.formattedFrequency} Hz →'
+                                    : 'Tune session · ${data.formattedFrequency} Hz →')
+                              : (isEs
+                                    ? 'Sintonizar ${data.formattedFrequency} Hz →'
+                                    : 'Tune ${data.formattedFrequency} Hz →'),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11.5,
