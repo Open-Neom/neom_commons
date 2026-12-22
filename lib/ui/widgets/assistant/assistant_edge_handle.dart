@@ -16,6 +16,7 @@ class AssistantEdgeHandle extends StatefulWidget {
     required this.surfaceColor,
     required this.semanticLabel,
     this.assetPath,
+    this.bubble,
     this.unread = 0,
     this.animate = true,
   });
@@ -34,6 +35,10 @@ class AssistantEdgeHandle extends StatefulWidget {
   final Color surfaceColor;
   final String semanticLabel;
   final String? assetPath;
+
+  /// An independently animated companion replaces both tab and pill artwork.
+  /// The shared handle still owns hit testing, docking and accessibility.
+  final Widget? bubble;
   final int unread;
   final bool animate;
 
@@ -46,6 +51,7 @@ class _AssistantEdgeHandleState extends State<AssistantEdgeHandle>
   AnimationController? _pulse;
   bool _isDragging = false;
   double _lastGlobalDx = 0;
+  double _dragStartDx = 0;
   double _dragRatio = 0;
 
   @override
@@ -94,7 +100,7 @@ class _AssistantEdgeHandleState extends State<AssistantEdgeHandle>
         onTap: widget.onTap,
         onDoubleTap: widget.onDoubleTap,
         onPanStart: (details) {
-          _lastGlobalDx = details.globalPosition.dx;
+          _dragStartDx = _lastGlobalDx = details.globalPosition.dx;
           _dragRatio = widget.verticalRatio;
           setState(() => _isDragging = true);
         },
@@ -114,7 +120,15 @@ class _AssistantEdgeHandleState extends State<AssistantEdgeHandle>
           setState(() => _isDragging = false);
         },
         onPanCancel: () => setState(() => _isDragging = false),
-        child: widget.animate
+        child: widget.bubble != null
+            ? Transform.translate(
+                offset: Offset(
+                  _isDragging ? _lastGlobalDx - _dragStartDx : 0,
+                  0,
+                ),
+                child: ExcludeSemantics(child: widget.bubble!),
+              )
+            : widget.animate
             ? AnimatedScale(
                 scale: _isDragging ? 1.08 : 1.0,
                 duration: const Duration(milliseconds: 120),

@@ -29,6 +29,10 @@ import 'constants/translations/message_translation_constants.dart';
 
 class AppAlerts {
 
+  /// Optional host prompt for apps with their own moderation inbox.
+  /// Without it, the regular ReportService form remains the default.
+  static Future<void> Function(BuildContext, String, ReferenceType)? reportPrompt;
+
   static void showAlert(BuildContext context, {String title = '',  String message = ''}) {
     if(title.isEmpty) title = AppProperties.getAppName();
     showDialog(
@@ -347,6 +351,9 @@ class AppAlerts {
 
   static Future<void> showSendReportAlert(BuildContext context, String referenceId,
       {ReferenceType referenceType = ReferenceType.post}) async {
+
+    final prompt = reportPrompt;
+    if (prompt != null) return prompt(context, referenceId, referenceType);
 
     ReportService reportServiceImpl = Sint.find<ReportService>();
     Alert(
