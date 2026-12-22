@@ -83,7 +83,9 @@ class NeomBottomAppBarState extends State<NeomBottomAppBar> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
             if(item?.animation != null) item!.animation!,
-            Icon(item!.iconData, color: color, size: widget.iconSize + (widget.showText ? 0 : 5)),
+            item!.iconBuilder != null
+                ? item.iconBuilder!(color, widget.iconSize + (widget.showText ? 2 : 6))
+                : Icon(item.iconData, color: color, size: widget.iconSize + (widget.showText ? 0 : 5)),
             if(widget.showText)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 2),
