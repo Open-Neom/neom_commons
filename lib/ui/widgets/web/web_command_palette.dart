@@ -283,12 +283,13 @@ class _WebCommandPaletteState extends State<WebCommandPalette> {
           onSelect: () => Sint.toNamed(AppRouteConstants.libraryHome),
           keywords: ['libros', 'library', 'biblioteca'],
         ),
-      CommandPaletteItem(
-        id: 'nav_audio', label: 'Audio Player', section: 'Navigate',
-        icon: Icons.headphones_outlined,
-        onSelect: () => Sint.toNamed(AppRouteConstants.audioPlayer),
-        keywords: ['music', 'musica', 'player', 'reproductor'],
-      ),
+      if (AppConfig.instance.appInUse != AppInUse.c)
+        CommandPaletteItem(
+          id: 'nav_audio', label: 'Audio Player', section: 'Navigate',
+          icon: Icons.headphones_outlined,
+          onSelect: () => Sint.toNamed(AppRouteConstants.audioPlayer),
+          keywords: ['music', 'musica', 'player', 'reproductor'],
+        ),
       CommandPaletteItem(
         id: 'nav_games', label: 'Games', section: 'Navigate',
         icon: Icons.sports_esports_outlined,
@@ -372,6 +373,36 @@ class _WebCommandPaletteState extends State<WebCommandPalette> {
             'estudio',
           ],
         ),
+      if (!AppConfig.instance.isGuestMode &&
+          AppConfig.instance.appInUse == AppInUse.c &&
+          Sint.isRegistered<UserService>() &&
+          Sint.find<UserService>().user.userRole.value >
+              UserRole.subscriber.value) ...[
+        CommandPaletteItem(
+          id: 'nav_cyber_sanctuary',
+          label: 'Sonido',
+          section: 'Experimental',
+          icon: Icons.podcasts_outlined,
+          onSelect: () => Sint.toNamed('/sanctuary'),
+          keywords: ['sonido', 'sound', 'sanctuary', 'santuario', 'experimental'],
+        ),
+        CommandPaletteItem(
+          id: 'nav_cyber_audio',
+          label: 'Audio',
+          section: 'Experimental',
+          icon: Icons.headphones_outlined,
+          onSelect: () => Sint.toNamed(AppRouteConstants.audioPlayer),
+          keywords: ['audio', 'player', 'reproductor', 'experimental'],
+        ),
+        CommandPaletteItem(
+          id: 'nav_cyber_live',
+          label: 'Salas en Vivo',
+          section: 'Experimental',
+          icon: Icons.record_voice_over_outlined,
+          onSelect: () => Sint.toNamed(AppRouteConstants.liveDiscover),
+          keywords: ['salas', 'vivo', 'live', 'rooms', 'experimental'],
+        ),
+      ],
       CommandPaletteItem(
         id: 'nav_creator_analytics', label: 'Creator Analytics', section: 'Navigate',
         icon: Icons.insights_outlined,

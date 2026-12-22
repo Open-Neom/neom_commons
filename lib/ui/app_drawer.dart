@@ -212,7 +212,8 @@ class AppDrawer extends StatelessWidget {
                       //   ],
                       // ),
                       if (!AppConfig.instance.isGuestMode &&
-                          AppConfig.instance.appInUse == AppInUse.e &&
+                          (AppConfig.instance.appInUse == AppInUse.e ||
+                              AppConfig.instance.appInUse == AppInUse.c) &&
                           (controller.user?.userRole.value ??
                                   UserRole.subscriber.value) >
                               UserRole.subscriber.value)
@@ -241,25 +242,85 @@ class AppDrawer extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            ListTile(
-                              onTap: () {
-                                Scaffold.maybeOf(context)?.closeDrawer();
-                                Sint.toNamed('/publisher');
-                              },
-                              leading: const Padding(
-                                padding: EdgeInsets.only(top: 5),
-                                child: Icon(Icons.auto_stories_outlined),
-                              ),
-                              title: customText(
-                                'Neom DesignCraft',
-                                textAlign: TextAlign.start,
-                                style: TextStyle(
-                                  fontSize: 20,
-                                  color: AppColor.lightGrey,
+                            if (AppConfig.instance.appInUse == AppInUse.e)
+                              ListTile(
+                                onTap: () {
+                                  Scaffold.maybeOf(context)?.closeDrawer();
+                                  Sint.toNamed('/publisher');
+                                },
+                                leading: const Padding(
+                                  padding: EdgeInsets.only(top: 5),
+                                  child: Icon(Icons.auto_stories_outlined),
                                 ),
-                                context: context,
+                                title: customText(
+                                  'Neom DesignCraft',
+                                  textAlign: TextAlign.start,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    color: AppColor.lightGrey,
+                                  ),
+                                  context: context,
+                                ),
                               ),
-                            ),
+                            if (AppConfig.instance.appInUse == AppInUse.c) ...[
+                              ListTile(
+                                onTap: () {
+                                  Scaffold.maybeOf(context)?.closeDrawer();
+                                  Sint.toNamed('/sanctuary');
+                                },
+                                leading: const Padding(
+                                  padding: EdgeInsets.only(top: 5),
+                                  child: Icon(Icons.podcasts_outlined),
+                                ),
+                                title: customText(
+                                  'cyberTabSanctuary'.tr,
+                                  textAlign: TextAlign.start,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    color: AppColor.lightGrey,
+                                  ),
+                                  context: context,
+                                ),
+                              ),
+                              ListTile(
+                                onTap: () {
+                                  Scaffold.maybeOf(context)?.closeDrawer();
+                                  Sint.toNamed(AppRouteConstants.audioPlayer);
+                                },
+                                leading: const Padding(
+                                  padding: EdgeInsets.only(top: 5),
+                                  child: Icon(Icons.headphones_outlined),
+                                ),
+                                title: customText(
+                                  'Audio',
+                                  textAlign: TextAlign.start,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    color: AppColor.lightGrey,
+                                  ),
+                                  context: context,
+                                ),
+                              ),
+                              ListTile(
+                                onTap: () {
+                                  Scaffold.maybeOf(context)?.closeDrawer();
+                                  Sint.toNamed(AppRouteConstants.liveDiscover);
+                                },
+                                leading: const Padding(
+                                  padding: EdgeInsets.only(top: 5),
+                                  child: Icon(Icons.record_voice_over_outlined),
+                                ),
+                                title: customText(
+                                  'Salas en Vivo',
+                                  textAlign: TextAlign.start,
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    color: AppColor.lightGrey,
+                                  ),
+                                  context: context,
+                                ),
+                              ),
+                            ],
                             const Divider(),
                           ],
                         ),
