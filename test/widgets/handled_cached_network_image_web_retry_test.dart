@@ -85,6 +85,9 @@ void main() {
 
   tearDown(() {
     debugWebNetworkImageProbeFactory = null;
+    debugWebNetworkImageMaxConcurrentProbes = 6;
+    debugWebNetworkImageProbeTimeout = const Duration(seconds: 25);
+    resetWebNetworkImageStateForTesting();
   });
 
   for (final ownsTap in [false, true]) {
@@ -281,6 +284,101 @@ void main() {
       expect(find.text('Loading artwork'), findsNothing);
       expect(find.text('Failed to load'), findsNothing);
       expect(find.byType(HtmlElementView), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'deduplicates simultaneous probes for the same URL and settles all widgets',
+    (tester) async {
+      errorsRemaining = 0;
+      final url = imageUrl('shared-cover');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                HandledCachedNetworkImage(
+                  url,
+                  height: 120,
+                  width: 80,
+                  enableFullScreen: false,
+                  placeholder: const Text('Loading A'),
+                ),
+                HandledCachedNetworkImage(
+                  url,
+                  height: 120,
+                  width: 80,
+                  enableFullScreen: false,
+                  placeholder: const Text('Loading B'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(probes, hasLength(1));
+      await waitForBrowserDecode(tester, probes.single);
+      await tester.pump();
+
+      expect(find.text('Loading A'), findsNothing);
+      expect(find.text('Loading B'), findsNothing);
+      expect(find.byType(HtmlElementView), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'caps concurrent detached probes and drains queued images as slots free',
+    (tester) async {
+      errorsRemaining = 0;
+      debugWebNetworkImageMaxConcurrentProbes = 2;
+      final urls = List<String>.generate(
+        5,
+        (i) => imageUrl('queued-cover-$i'),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Wrap(
+              children: [
+                for (final u in urls)
+                  HandledCachedNetworkImage(
+                    u,
+                    height: 80,
+                    width: 60,
+                    enableFullScreen: false,
+                    placeholder: const Text('Queued'),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Only 2 probes start immediately; the remaining 3 wait in the queue.
+      expect(probes, hasLength(2));
+
+      await tester.runAsync(() async {
+        final elapsed = Stopwatch()..start();
+        while (find.byType(HtmlElementView).evaluate().length < urls.length) {
+          if (elapsed.elapsed >= const Duration(seconds: 5)) {
+            throw TestFailure(
+              'Queued images did not finish draining within 5s '
+              '(probes=${probes.length}, rendered=${find.byType(HtmlElementView).evaluate().length}).',
+            );
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          await tester.pump();
+        }
+      });
+
+      expect(probes, hasLength(urls.length));
+      expect(find.byType(HtmlElementView), findsNWidgets(urls.length));
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

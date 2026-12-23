@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:ui_web' as ui_web;
@@ -9,6 +10,9 @@ import 'package:neom_core/utils/release_catalog_visibility.dart';
 
 const int _maxOutcomeCacheEntries = 500;
 const int _maxViewTypeCacheEntries = 2000;
+const int _defaultMaxConcurrentProbes = 6;
+const int _maxWarmDecodedProbes = 24;
+const Duration _defaultProbeTimeout = Duration(seconds: 25);
 final Map<String, String> _viewTypeByKey = <String, String>{};
 int _nextViewTypeId = 0;
 
@@ -188,6 +192,22 @@ bool isAllowedWebImageUrl(String rawUrl) {
 @visibleForTesting
 JSObject Function()? debugWebNetworkImageProbeFactory;
 
+/// Maximum number of concurrent detached <img> probes active at once.
+/// Prevents dozens of multi-MB catalog covers from saturating HTTP/2 and
+/// starving visible above-the-fold images on web.
+@visibleForTesting
+int debugWebNetworkImageMaxConcurrentProbes = _defaultMaxConcurrentProbes;
+
+/// Stall timeout for an active (non-queued) detached <img> probe.
+@visibleForTesting
+Duration debugWebNetworkImageProbeTimeout = _defaultProbeTimeout;
+
+/// Resets in-memory probe queues and outcome caches between unit tests.
+@visibleForTesting
+void resetWebNetworkImageStateForTesting() {
+  _WebNativeImageState.resetForTesting();
+}
+
 /// Optimizes Google user content image URLs for web by appending size parameter.
 /// Reduces bandwidth and avoids HTTP 429 rate limits from Google's CDN.
 @visibleForTesting
@@ -302,18 +322,154 @@ class _WebNativeImage extends StatefulWidget {
 
 enum _LoadState { loading, loaded, failed }
 
+bool _isProbeCompleteWithPixels(JSObject probe) {
+  try {
+    final completeVal = probe['complete'];
+    final widthVal = probe['naturalWidth'];
+    final complete = completeVal != null &&
+        completeVal.isA<JSBoolean>() &&
+        (completeVal as JSBoolean).toDart;
+    final naturalWidth = widthVal != null && widthVal.isA<JSNumber>()
+        ? (widthVal as JSNumber).toDartInt
+        : 0;
+    return complete && naturalWidth > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Coordinates a single shared detached <img> load probe per URL so duplicate
+/// widgets (e.g. Recent Releases + Catalog + Book Detail) never trigger
+/// redundant multi-MB downloads and off-screen widgets can cleanly release
+/// their slot when unmounted.
+class _SharedWebImageProbe {
+  _SharedWebImageProbe({
+    required this.url,
+    required this.sameOrigin,
+  });
+
+  final String url;
+  final bool sameOrigin;
+  final Set<void Function(_LoadState)> waiters = {};
+
+  bool started = false;
+  bool settled = false;
+  JSObject? probe;
+  JSFunction? _loadListener;
+  JSFunction? _errorListener;
+  Timer? _timeoutTimer;
+
+  void start(void Function(_SharedWebImageProbe, _LoadState) onSettled) {
+    if (started || settled) return;
+    started = true;
+    try {
+      final element = debugWebNetworkImageProbeFactory?.call() ??
+          _createHtmlImageElement(isSameOrigin: sameOrigin, lazy: false);
+      final onLoad = ((JSAny? _) {
+        onSettled(this, _LoadState.loaded);
+      }).toJS;
+      final onError = ((JSAny? _) {
+        onSettled(this, _LoadState.failed);
+      }).toJS;
+
+      probe = element;
+      _loadListener = onLoad;
+      _errorListener = onError;
+
+      element.callMethod('addEventListener'.toJS, 'load'.toJS, onLoad);
+      element.callMethod('addEventListener'.toJS, 'error'.toJS, onError);
+
+      final timeout = debugWebNetworkImageProbeTimeout;
+      if (timeout > Duration.zero) {
+        _timeoutTimer = Timer(timeout, () {
+          if (settled) return;
+          if (probe != null && _isProbeCompleteWithPixels(probe!)) {
+            onSettled(this, _LoadState.loaded);
+            return;
+          }
+          detachListeners(abortNetwork: true);
+          onSettled(this, _LoadState.failed);
+        });
+      }
+
+      element['src'] = url.toJS;
+    } catch (_) {
+      onSettled(this, _LoadState.failed);
+    }
+  }
+
+  void detachListeners({bool abortNetwork = false}) {
+    _timeoutTimer?.cancel();
+    _timeoutTimer = null;
+    final element = probe;
+    final onLoad = _loadListener;
+    final onError = _errorListener;
+    _loadListener = null;
+    _errorListener = null;
+    if (element != null) {
+      try {
+        if (onLoad != null) {
+          element.callMethod('removeEventListener'.toJS, 'load'.toJS, onLoad);
+        }
+        if (onError != null) {
+          element.callMethod('removeEventListener'.toJS, 'error'.toJS, onError);
+        }
+        if (abortNetwork) {
+          element['src'] = ''.toJS;
+        }
+      } catch (_) {}
+    }
+  }
+
+  void finish(_LoadState outcome) {
+    if (settled) return;
+    settled = true;
+    detachListeners(abortNetwork: false);
+    final callbacks = List<void Function(_LoadState)>.of(waiters);
+    waiters.clear();
+    for (final callback in callbacks) {
+      callback(outcome);
+    }
+  }
+}
+
 class _WebNativeImageState extends State<_WebNativeImage> {
 
   /// Outcome per URL, bounded to [_maxOutcomeCacheEntries] so long sessions
   /// do not accumulate unbounded URL strings in memory.
   static final Map<String, _LoadState> _outcomes = {};
 
+  /// Deduplicated active and queued probes keyed by optimized URL.
+  static final Map<String, _SharedWebImageProbe> _inFlight = {};
+
+  /// FIFO queue of URLs awaiting a probe concurrency slot.
+  static final List<String> _pendingQueue = [];
+
+  /// Small bounded LRU holding recently decoded <img> elements so the
+  /// subsequent HtmlElementView gets an instant browser MemoryCache hit even
+  /// when Firebase Storage serves `Cache-Control: private, max-age=0`.
+  static final Map<String, JSObject> _warmDecodedProbes = {};
+
+  static int _activeProbesCount = 0;
+
+  static void resetForTesting() {
+    for (final shared in _inFlight.values.toList()) {
+      shared.settled = true;
+      shared.detachListeners(abortNetwork: false);
+      shared.waiters.clear();
+    }
+    _inFlight.clear();
+    _pendingQueue.clear();
+    _outcomes.clear();
+    _warmDecodedProbes.clear();
+    _activeProbesCount = 0;
+  }
+
   late String _optimizedUrl;
   _LoadState _state = _LoadState.loading;
   int _loadGeneration = 0;
-  JSObject? _activeProbe;
-  JSFunction? _loadListener;
-  JSFunction? _errorListener;
+  _SharedWebImageProbe? _activeSharedProbe;
+  void Function(_LoadState)? _activeWaiter;
 
   @override
   void initState() {
@@ -346,22 +502,106 @@ class _WebNativeImageState extends State<_WebNativeImage> {
     _outcomes[url] = outcome;
   }
 
+  static void _rememberWarmProbe(String url, JSObject probe) {
+    _warmDecodedProbes.remove(url);
+    if (_warmDecodedProbes.length >= _maxWarmDecodedProbes) {
+      _warmDecodedProbes.remove(_warmDecodedProbes.keys.first);
+    }
+    _warmDecodedProbes[url] = probe;
+  }
+
+  static int get _maxConcurrent =>
+      debugWebNetworkImageMaxConcurrentProbes.clamp(1, 64);
+
+  static _SharedWebImageProbe _acquireProbe({
+    required String url,
+    required bool sameOrigin,
+    required void Function(_LoadState) waiter,
+    bool prioritize = false,
+  }) {
+    final existing = _inFlight[url];
+    if (existing != null && !existing.settled) {
+      existing.waiters.add(waiter);
+      if (!existing.started && prioritize) {
+        _pendingQueue.remove(url);
+        _pendingQueue.insert(0, url);
+      }
+      return existing;
+    }
+
+    final shared = _SharedWebImageProbe(url: url, sameOrigin: sameOrigin)
+      ..waiters.add(waiter);
+    _inFlight[url] = shared;
+
+    if (_activeProbesCount < _maxConcurrent) {
+      _startSharedProbe(shared);
+    } else if (prioritize) {
+      _pendingQueue.insert(0, url);
+    } else {
+      _pendingQueue.add(url);
+    }
+    return shared;
+  }
+
+  static void _startSharedProbe(_SharedWebImageProbe shared) {
+    if (shared.started || shared.settled) return;
+    _activeProbesCount++;
+    shared.start(_onSharedProbeSettled);
+  }
+
+  static void _onSharedProbeSettled(
+    _SharedWebImageProbe shared,
+    _LoadState outcome,
+  ) {
+    if (shared.settled) return;
+    _inFlight.remove(shared.url);
+    _pendingQueue.remove(shared.url);
+    if (shared.started) {
+      _activeProbesCount = (_activeProbesCount - 1).clamp(0, 1 << 20);
+    }
+    _recordOutcome(shared.url, outcome);
+    if (outcome == _LoadState.loaded && shared.probe != null) {
+      _rememberWarmProbe(shared.url, shared.probe!);
+    }
+    shared.finish(outcome);
+    _pumpQueue();
+  }
+
+  static void _releaseWaiter(
+    _SharedWebImageProbe shared,
+    void Function(_LoadState) waiter,
+  ) {
+    shared.waiters.remove(waiter);
+    if (shared.waiters.isEmpty && !shared.settled) {
+      shared.settled = true;
+      _inFlight.remove(shared.url);
+      _pendingQueue.remove(shared.url);
+      if (shared.started) {
+        shared.detachListeners(abortNetwork: true);
+        _activeProbesCount = (_activeProbesCount - 1).clamp(0, 1 << 20);
+        _pumpQueue();
+      }
+    }
+  }
+
+  static void _pumpQueue() {
+    while (_activeProbesCount < _maxConcurrent && _pendingQueue.isNotEmpty) {
+      final nextUrl = _pendingQueue.removeAt(0);
+      final next = _inFlight[nextUrl];
+      if (next == null || next.settled || next.started || next.waiters.isEmpty) {
+        continue;
+      }
+      _startSharedProbe(next);
+    }
+  }
+
   void _cancelProbe() {
-    final probe = _activeProbe;
-    final onLoad = _loadListener;
-    final onError = _errorListener;
-    _activeProbe = null;
-    _loadListener = null;
-    _errorListener = null;
-    if (probe != null) {
-      try {
-        if (onLoad != null) {
-          probe.callMethod('removeEventListener'.toJS, 'load'.toJS, onLoad);
-        }
-        if (onError != null) {
-          probe.callMethod('removeEventListener'.toJS, 'error'.toJS, onError);
-        }
-      } catch (_) {}
+    final shared = _activeSharedProbe;
+    final waiter = _activeWaiter;
+    _activeSharedProbe = null;
+    _activeWaiter = null;
+    if (shared != null && waiter != null) {
+      _releaseWaiter(shared, waiter);
     }
   }
 
@@ -393,8 +633,8 @@ class _WebNativeImageState extends State<_WebNativeImage> {
     var resolvingSync = true;
     void settle(_LoadState outcome) {
       if (!mounted || generation != _loadGeneration) return;
-      _cancelProbe();
-      _recordOutcome(url, outcome);
+      _activeSharedProbe = null;
+      _activeWaiter = null;
       if (_state == outcome) return;
       if (resolvingSync) {
         _state = outcome;
@@ -404,25 +644,20 @@ class _WebNativeImageState extends State<_WebNativeImage> {
     }
 
     try {
-      // The browser serves this from cache for the <img> the platform view
-      // creates, so probing does not cost a second download.
       final sameOrigin = url.startsWith('data:') ||
           isSameOriginWebImageBlobUrl(url) ||
           _checkSameOriginCandidate(url);
-      final probe = debugWebNetworkImageProbeFactory?.call() ??
-          _createHtmlImageElement(isSameOrigin: sameOrigin, lazy: false);
-      final onLoad = ((JSAny? _) {
-        settle(_LoadState.loaded);
-      }).toJS;
-      final onError = ((JSAny? _) {
-        settle(_LoadState.failed);
-      }).toJS;
-      _activeProbe = probe;
-      _loadListener = onLoad;
-      _errorListener = onError;
-      probe.callMethod('addEventListener'.toJS, 'load'.toJS, onLoad);
-      probe.callMethod('addEventListener'.toJS, 'error'.toJS, onError);
-      probe['src'] = url.toJS;
+      _activeWaiter = settle;
+      _activeSharedProbe = _acquireProbe(
+        url: url,
+        sameOrigin: sameOrigin,
+        waiter: settle,
+        prioritize: retry,
+      );
+      if (_activeSharedProbe?.settled ?? false) {
+        _activeSharedProbe = null;
+        _activeWaiter = null;
+      }
     } catch (_) {
       settle(_LoadState.failed);
     } finally {
